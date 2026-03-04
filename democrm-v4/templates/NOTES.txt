@@ -1,0 +1,63 @@
+DemoCRMv4 has been successfully deployed.
+
+-------------------------------------------------------------------------------
+LOADBALANCER IP
+-------------------------------------------------------------------------------
+
+Run the following command to get your external IP address:
+
+  kubectl get svc {{ .Release.Name }}-nginx-ingress-controller \
+    -n {{ .Release.Namespace }} \
+    -o jsonpath='{.status.loadBalancer.ingress[0].ip}'
+
+Note: The LoadBalancer IP may take 1-2 minutes to be assigned.
+
+-------------------------------------------------------------------------------
+TLS CERTIFICATE STATUS
+-------------------------------------------------------------------------------
+
+Check if your TLS certificate has been issued:
+
+  kubectl get certificate demo-crm-tls -n {{ .Release.Namespace }}
+
+Expected output when ready:
+  NAME           READY   SECRET         AGE
+  demo-crm-tls   True    demo-crm-tls   2m
+
+-------------------------------------------------------------------------------
+ACCESS YOUR APPLICATION
+-------------------------------------------------------------------------------
+
+1. Update your DNS provider to point "{{ .Values.ingress.host }}" to the 
+   LoadBalancer IP obtained above.
+
+2. Wait for DNS propagation and TLS certificate issuance (2-5 minutes).
+
+3. Access your application at:
+   https://{{ .Values.ingress.host }}
+
+-------------------------------------------------------------------------------
+USEFUL COMMANDS
+-------------------------------------------------------------------------------
+
+View all pods:
+  kubectl get pods -n {{ .Release.Namespace }}
+
+View application logs:
+  kubectl logs -l app=demo-crm -n {{ .Release.Namespace }} -f
+
+Check ingress status:
+  kubectl get ingress -n {{ .Release.Namespace }}
+
+-------------------------------------------------------------------------------
+TROUBLESHOOTING
+-------------------------------------------------------------------------------
+
+If the TLS certificate remains in "False" state:
+  1. Verify DNS points to the correct LoadBalancer IP
+  2. Check cert-manager logs:
+     kubectl logs -l app=cert-manager -n {{ .Release.Namespace }}
+  3. Check ACME challenges:
+     kubectl get challenges -n {{ .Release.Namespace }}
+
+For more information, see the README.md in the chart directory.

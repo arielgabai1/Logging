@@ -1,0 +1,78 @@
+replicaCount: 2
+appName: demo-crm
+image:
+  repository: pwstaging/demo-crm
+  tag: latest
+  pullPolicy: Always
+
+service:
+  type: ClusterIP
+  port: 80
+  targetPort: 3000
+
+config:
+  LOG_LEVEL: "info"
+  PERSISTENCE: "true"
+
+ingress:
+  enabled: true
+  className: nginx
+  host: ariel-cowsay.ddns.net # Update this to your domain
+  tls:
+    enabled: true
+    secretName: demo-crm-tls
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt
+    acme.cert-manager.io/http01-edit-in-place: "true"
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi
+    
+# Soft Anti-Affinity 
+podAntiAffinityPreset: "soft"
+
+sealedSecrets:
+  secretName: demo-v4-connection
+
+mongodb:
+  architecture: replicaset
+  replicaCount: 3
+  arbiter:
+    enabled: true
+    persistence:
+      size: 1Gi # Arbiter only votes, needs tiny storage
+  persistence:
+    size: 5Gi   # Data nodes get 5GB each
+  auth:
+    existingSecret: "demo-v4-connection"
+  
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: 1000m
+      memory: 1Gi
+      
+  podAntiAffinityPreset: "soft"
+
+nginx-ingress:
+  controller:
+    service:
+      externalTrafficPolicy: Local
+
+cert-manager:
+  installCRDs: false
+  enabled: true
+
+sealed-secrets:
+  enabled: true
+
+letsEncrypt:
+  server: https://acme-v02.api.letsencrypt.org/directory
+  email: youremail@yourdomain.com # Update this to your email

@@ -1,0 +1,68 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}
+  labels:
+    app: {{ .Values.appName }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      app: {{ .Values.appName }}
+  template:
+    metadata:
+      labels:
+        app: {{ .Values.appName }}
+    spec:
+      # InitContainer: Waits for MongoDB before starting App
+      initContainers:
+        - name: wait-for-mongodb
+          image: busybox:1.36
+          command:
+            - sh
+            - -c
+            - |
+              until nc -z {{ .Release.Name }}-mongodb-headless 27017; do
+                sleep 2
+              done
+      containers:
+        - name: {{ .Values.appName }}
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - containerPort: 3000
+          # Secrets Injection
+          env:
+            - name: MONGODB_URI
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secret.name }} # Standard Kubernetes Secret
+                  key: connection-string
+          envFrom:
+            - configMapRef:
+                name: {{ .Release.Name }}-conf
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+      
+      # Anti-Affinity Logic (Soft/Hard preset)
+      {{- if or (eq .Values.podAntiAffinityPreset "soft") (eq .Values.podAntiAffinityPreset "hard") }}
+      affinity:
+        podAntiAffinity:
+          {{- if eq .Values.podAntiAffinityPreset "soft" }}
+          # Soft: Try not to schedule on same node (Best Effort)
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    app: {{ .Values.appName }}
+                topologyKey: kubernetes.io/hostname
+          {{- else }}
+          # Hard: Do NOT schedule on same node (Mandatory)
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app: {{ .Values.appName }}
+              topologyKey: kubernetes.io/hostname
+          {{- end }}
+      {{- end }}
