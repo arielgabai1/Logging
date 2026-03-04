@@ -1,0 +1,16 @@
+# macOS
+.DS_Store
+
+# Secrets
+*-secret.yaml
+*.secret.yaml
+
+# Helm chart dependencies
+charts/
+*.tgz
+
+# Course archives
+*.zip
+
+# Third-party apps
+rando/

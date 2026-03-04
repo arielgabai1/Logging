@@ -1,0 +1,40 @@
+# --- Connectivity ---
+elasticsearchHosts: "https://elasticsearch-master:9200"
+
+kibanaConfig:
+  kibana.yml: |
+    # Trust self-signed ES certificates
+    elasticsearch.ssl.verificationMode: none
+    # Encryption At Rest (Required for Alerting/Saved Objects)
+    xpack.encryptedSavedObjects.encryptionKey: "${KIBANA_ENCRYPTION_KEY}"
+    xpack.reporting.encryptionKey: "${KIBANA_REPORTING_KEY}"
+    xpack.security.encryptionKey: "${KIBANA_SECURITY_KEY}"
+
+# --- Secret Injection (Encryption Keys) ---
+extraEnvs:
+  - name: KIBANA_ENCRYPTION_KEY
+    valueFrom:
+      secretKeyRef:
+        name: kibana-encryption-keys
+        key: encryptionKey
+  - name: KIBANA_REPORTING_KEY
+    valueFrom:
+      secretKeyRef:
+        name: kibana-encryption-keys
+        key: reportingKey
+  - name: KIBANA_SECURITY_KEY
+    valueFrom:
+      secretKeyRef:
+        name: kibana-encryption-keys
+        key: securityKey
+
+# --- External Access ---
+ingress:
+  enabled: true
+  className: "nginx"
+  hosts:
+    - host: kibana # Port-forward fallback
+      paths:
+        - path: /
+  annotations:
+    nginx.ingress.kubernetes.io/ssl-redirect: "false"

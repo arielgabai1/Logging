@@ -1,0 +1,40 @@
+clusterName: "elasticsearch"
+nodeGroup: "master"
+replicas: 1
+protocol: https # HTTPS required for Security features
+
+# --- Security Configuration (TLS/Auth) ---
+esConfig:
+  elasticsearch.yml: |
+    # Enable Security features
+    xpack.security.enabled: true
+    # Transport Layer Security (Internode)
+    xpack.security.transport.ssl.enabled: true
+    xpack.security.transport.ssl.verification_mode: certificate
+    xpack.security.transport.ssl.key: /usr/share/elasticsearch/config/certs/tls.key
+    xpack.security.transport.ssl.certificate: /usr/share/elasticsearch/config/certs/tls.crt
+    xpack.security.transport.ssl.certificate_authorities: /usr/share/elasticsearch/config/certs/ca.crt
+    # HTTP Layer Security (Client-Node)
+    xpack.security.http.ssl.enabled: true
+    xpack.security.http.ssl.key: /usr/share/elasticsearch/config/certs/tls.key
+    xpack.security.http.ssl.certificate: /usr/share/elasticsearch/config/certs/tls.crt
+    xpack.security.http.ssl.certificate_authorities: /usr/share/elasticsearch/config/certs/ca.crt
+
+# --- Secret Injection ---
+extraEnvs:
+  - name: ELASTICSEARCH_PASSWORD
+    valueFrom:
+      secretKeyRef:
+        name: elasticsearch-master-credentials
+        key: password
+
+# --- Reliability ---
+# Wait for valid status before marking ready
+clusterHealthCheckParams: "wait_for_status=yellow&timeout=1s"
+
+volumeClaimTemplate:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: "standard-rwo"
+  resources:
+    requests:
+      storage: 30Gi

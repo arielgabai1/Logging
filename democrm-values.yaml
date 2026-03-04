@@ -1,0 +1,47 @@
+appName: demo-crm
+replicaCount: 1
+
+# --- Expose Service (Nginx + TLS) ---
+ingress:
+  enabled: true
+  className: nginx
+  host: ariel-cowsay.ddns.net
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+
+# --- Credentials ---
+secret:
+  name: demo-v4-connection
+
+# --- Resource Management ---
+resources:
+  requests:
+    cpu: 10m
+    memory: 64Mi
+  limits:
+    cpu: 50m
+    memory: 256Mi
+
+# --- Database Layer ---
+mongodb:
+  replicaCount: 2
+  architecture: replicaset
+  resources:
+    requests:
+      cpu: 50m
+      memory: 256Mi
+    limits:
+      cpu: 100m
+      memory: 512Mi
+
+  # Enable Arbiter for lightweight HA quorum
+  arbiter:
+    enabled: true
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: 100m
+        memory: 128Mi

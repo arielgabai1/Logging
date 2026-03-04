@@ -1,0 +1,204 @@
+# --- Fluent Bit Configuration ---
+logLevel: info
+
+config:
+    # --- Service Settings ---
+    service: |
+        [SERVICE]
+            Daemon Off
+            Flush {{ .Values.flush }}
+            Log_Level debug # Keep debug for troubleshooting
+            Parsers_File /fluent-bit/etc/parsers.conf
+            Parsers_File /fluent-bit/etc/conf/custom_parsers.conf
+            HTTP_Server On
+            HTTP_Listen 0.0.0.0
+            HTTP_Port {{ .Values.metricsPort }}
+            Health_Check On
+
+    # --- Input Sources ---
+    inputs: |
+        # 1. Random Generator Logs
+        [INPUT]
+            Name tail
+            Path /var/log/containers/rando*.log
+            multiline.parser docker, cri
+            Tag kube.*
+            Mem_Buf_Limit 5MB
+            Skip_Long_Lines On
+
+        # 2. DemoCRM Application (Node.js)
+        [INPUT]
+            Name tail
+            Path /var/log/containers/*demo-crm*.log
+            multiline.parser docker, cri
+            Tag kube.*
+            Mem_Buf_Limit 5MB
+            Skip_Long_Lines On
+
+        # 3. Kubelet Systemd Logs
+        [INPUT]
+            Name systemd
+            Tag host.*
+            Systemd_Filter _SYSTEMD_UNIT=kubelet.service
+            Read_From_Tail On
+
+        # 4. Nginx Ingress Controller
+        [INPUT]
+            Name tail
+            Path /var/log/containers/*ingress-nginx*.log
+            multiline.parser docker, cri
+            Tag nginx.*
+            Mem_Buf_Limit 100MB
+            Skip_Long_Lines On
+
+        # 5. MongoDB (ReplicaSet + Arbiter)
+        [INPUT]
+            Name tail
+            Path /var/log/containers/*mongodb*.log
+            multiline.parser docker, cri
+            Tag kube.*
+            Mem_Buf_Limit 100MB
+            Skip_Long_Lines On
+
+    # --- Filters (Processing) ---
+    filters: |
+        # Multiline Handling for Node.js Stack Traces
+        [FILTER]
+            Name multiline
+            Match *demo-crm*
+            multiline.key_content log
+            multiline.parser multiline-node
+
+        # Kubernetes Metadata Enrichment (App Labels, Pod Names)
+        [FILTER]
+            Name kubernetes
+            Match kube.*
+            Merge_Log On
+            Keep_Log Off
+            Buffer_Size False
+            K8S-Logging.Parser On
+
+        # Nginx Specific Metadata
+        [FILTER]
+            Name kubernetes
+            Match nginx.*
+            Merge_Log On
+            Keep_Log Off
+            Buffer_Size False
+
+        # Parse Nginx Access Logs (Regex)
+        [FILTER]
+            Name parser
+            Match nginx.*
+            Key_Name log
+            Parser nginx_access
+            Reserve_Data On
+
+        # Parse MongoDB JSON Logs
+        [FILTER]
+            Name parser
+            Match *mongodb*
+            Key_Name log
+            Parser mongo_json
+            Reserve_Data On
+
+        # "Lie Detector": Upgrade Hidden Mongo Errors to Error Severity
+        [FILTER]
+            Name modify
+            Match *mongodb*
+            Condition Key_value_matches msg (?i).*(error|fail|refused|timeout).*
+            Set s E
+            Set severity error
+
+    # --- Outputs (Shipping) ---
+    outputs: |
+        # 1. Standard App Logs -> logstash-*
+        [OUTPUT]
+            Name es
+            Match kube.*
+            Index fluent-bit
+            Type  _doc
+            Host elasticsearch-master
+            Port 9200
+            HTTP_User elastic
+            HTTP_Passwd <ES_PASSWORD>
+            tls On
+            tls.verify Off
+            Logstash_Format On
+            Logstash_Prefix logstash
+            Retry_Limit False
+            Suppress_Type_Name On
+
+        # 2. System Logs -> node-*
+        [OUTPUT]
+            Name es
+            Match host.*
+            Index fluent-bit
+            Type  _doc
+            Host elasticsearch-master
+            Port 9200
+            HTTP_User elastic
+            HTTP_Passwd <ES_PASSWORD>
+            tls On
+            tls.verify Off
+            Logstash_Format On
+            Logstash_Prefix node
+            Retry_Limit False
+            Suppress_Type_Name On
+
+        # 3. MongoDB Isolated Logs -> mongo-* (Prevents Mapping Conflicts)
+        [OUTPUT]
+            Name es
+            Match *mongodb*
+            Index fluent-bit
+            Type  _doc
+            Host elasticsearch-master
+            Port 9200
+            HTTP_User elastic
+            HTTP_Passwd <ES_PASSWORD>
+            tls On
+            tls.verify Off
+            Logstash_Format On  
+            Logstash_Prefix mongo
+            Retry_Limit False
+            Suppress_Type_Name On
+
+        # 4. Nginx Access Logs -> nginx-*
+        [OUTPUT]
+            Name es
+            Match nginx.*
+            Index fluent-bit
+            Type  _doc
+            Host elasticsearch-master
+            Port 9200
+            HTTP_User elastic
+            HTTP_Passwd <ES_PASSWORD>
+            tls On
+            tls.verify Off
+            Logstash_Format On  
+            Logstash_Prefix nginx
+            Retry_Limit False
+            Suppress_Type_Name On
+
+    # --- Custom Parsers ---
+    customParsers: |
+        [PARSER]
+            Name nginx_access
+            Format regex
+            Regex ^(?<remote_addr>[^ ]*) - (?<remote_user>[^ ]*) \[(?<time>[^\]]*)\] "(?<method>\S+) (?<path>[^ ]*) (?<protocol>[^"]*)" (?<status>[^ ]*) (?<body_bytes_sent>[^ ]*) "(?<http_referer>[^"]*)" "(?<http_user_agent>[^"]*)" (?<request_length>[^ ]*) (?<request_time>[^ ]*) \[(?<upstream_name>[^\]]*)\].*$
+            Time_Key time
+            Time_Format %d/%b/%Y:%H:%M:%S %z
+
+        [PARSER]
+            Name mongo_json
+            Format json
+
+        # Custom Multiline Regex for Node.js
+        [MULTILINE_PARSER]
+            name          multiline-node
+            type          regex
+            flush_timeout 1000
+            # Rule 1: Non-space start = New Log
+            rule      "start_state"   "/^[^\s]/"  "cont"
+            # Rule 2: Space start = Continuation
+            rule      "cont"          "/^\s/"     "cont"
